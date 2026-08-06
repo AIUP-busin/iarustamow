@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="google-site-verification" content="eLE7DJGx6ylJTLWFrKNVYS6woCq-dqf0VLIkltaMOyE" />
 <title>airustamov — Bilim bazasi</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -377,6 +378,14 @@
   .bg-preview{width:100%;max-height:200px;border-radius:12px;overflow:hidden;margin-top:14px;background:var(--bg);border:1px solid var(--line)}
   .bg-preview img,.bg-preview video{width:100%;height:200px;object-fit:cover;display:block}
   .range{width:100%;margin-top:8px}
+  /* ---- Studio kanal tanlagich (checkbox) ---- */
+  .ch-picker{display:flex;flex-direction:column;gap:8px}
+  .ch-opt{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;
+    padding:10px 12px;font-size:14px;font-weight:600;cursor:pointer;background:var(--surface);color:var(--text)}
+  .ch-opt:hover{border-color:var(--dark)}
+  .ch-opt input{width:18px;height:18px;accent-color:var(--lime-strong);cursor:pointer;flex-shrink:0}
+  .ch-opt.all{background:var(--lime-soft);border-color:#DCEEB4;color:var(--lime-text)}
+  .ch-opt .cu-tag{color:var(--muted);font-weight:500;font-size:12.5px;margin-left:auto}
 
   .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--text);
     color:#fff;padding:12px 22px;border-radius:12px;font-size:14px;font-weight:600;opacity:0;
@@ -520,8 +529,8 @@
               </div>
             </div>
             <div class="fld">
-              <label>Kanal</label>
-              <select id="st-channel" style="width:100%;border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-family:inherit;font-size:14px;background:var(--surface);color:var(--text);outline:none"></select>
+              <label>Kanal(lar) — bittasini yoki bir nechtasini tanlang</label>
+              <div id="st-channels" class="ch-picker"></div>
             </div>
             <div class="fld">
               <label class="imgrow"><label class="switch"><input type="checkbox" id="st-img" checked><span class="slider"></span></label> Rasm ham generatsiya qilinsin</label>
@@ -1179,16 +1188,24 @@ async function regenImage(){
 async function publishPost(){
   const text=document.getElementById('st-text').value.trim();
   if(!text){toast('Post matni bo\'sh',true);return}
-  if(!confirm('Post kanalga yuborilsinmi?'))return;
+  // Tanlangan kanallar (checkbox)
+  const active=[...document.querySelectorAll('#st-channels .st-ch:not([disabled])')];
+  const channels=active.filter(cb=>cb.checked).map(cb=>cb.value).filter(Boolean);
+  if(active.length && channels.length===0){toast('Kamida bitta kanal tanlang',true);return}
+  const n=channels.length;
+  if(!confirm(n>1?`Post ${n} ta kanalga yuborilsinmi?`:'Post kanalga yuborilsinmi?'))return;
   stBusy('st-pub',true,'Yuborilyapti...');
   try{
-    const chSel=document.getElementById('st-channel');
-    const channel=chSel?chSel.value:'';
     const r=await fetch('/api/post/publish',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({text,image_path:ST_IMG_PATH,channel})});
+      body:JSON.stringify({text,image_path:ST_IMG_PATH,channels})});
     const d=await r.json();
     if(!r.ok){throw new Error(d.error||'Xatolik')}
-    toast('✅ Kanalga yuborildi! (msg #'+d.message_id+')');
+    if(d.results){
+      const ok=d.results.length, err=(d.errors||[]).length;
+      toast(`✅ ${ok} ta kanalga yuborildi${err?` · ${err} ta xato`:''}`, err>0);
+    }else{
+      toast('✅ Kanalga yuborildi! (msg #'+d.message_id+')');
+    }
   }catch(e){toast(e.message,true)}
   finally{stBusy('st-pub',false)}
 }
@@ -1307,12 +1324,29 @@ async function removeBg(){
   applyBackground('none','',0);renderBgPreview('none','');toast('Fon olib tashlandi');
 }
 function populateStudioChannels(){
-  const sel=document.getElementById('st-channel');if(!sel)return;
+  const box=document.getElementById('st-channels');if(!box)return;
   const chans=(SET_CACHE.channels||[]);
-  sel.innerHTML=chans.length
-    ? chans.map(c=>`<option value="${esc(c.username)}" ${c.default?'selected':''}>${esc(c.name||c.username)} (${esc(c.username)})</option>`).join('')
-    : '<option value="">.env dagi standart kanal</option>';
+  if(!chans.length){
+    box.innerHTML='<label class="ch-opt"><input type="checkbox" class="st-ch" value="" checked disabled> .env dagi standart kanal</label>';
+    return;
+  }
+  let html='';
+  if(chans.length>1){
+    html+=`<label class="ch-opt all"><input type="checkbox" id="st-ch-all" onchange="toggleAllChans(this)"> <b>Barcha kanallar</b></label>`;
+  }
+  html+=chans.map(c=>`<label class="ch-opt"><input type="checkbox" class="st-ch" value="${esc(c.username)}" ${c.default?'checked':''}> ${esc(c.name||c.username)} <span class="cu-tag">${esc(c.username)}</span></label>`).join('');
+  box.innerHTML=html;
+  syncAllChans();
 }
+function toggleAllChans(master){
+  document.querySelectorAll('#st-channels .st-ch').forEach(cb=>cb.checked=master.checked);
+}
+function syncAllChans(){
+  const all=document.getElementById('st-ch-all');if(!all)return;
+  const boxes=[...document.querySelectorAll('#st-channels .st-ch')];
+  all.checked=boxes.length>0&&boxes.every(cb=>cb.checked);
+}
+document.addEventListener('change',e=>{if(e.target&&e.target.classList&&e.target.classList.contains('st-ch'))syncAllChans();});
 
 // Boshlang'ich: mavzu darhol qo'llanadi (miltillamasin), keyin serverdan aniqlik
 (function(){try{const t=localStorage.getItem('theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
